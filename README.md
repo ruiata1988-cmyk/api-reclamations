@@ -64,4 +64,4 @@ database/
 `nouveau` → `assigne` (superviseur) → `en_cours` (technicien) → `resolu` (technicien) → `ferme` (utilisateur).
 Le superviseur ou l'administrateur peut aussi `rejeter` une réclamation.
 
-Dépôt GitHub : (lien à compléter)
+Dépôt GitHub : https://github.com/ruiata1988-cmyk/api-reclamations
