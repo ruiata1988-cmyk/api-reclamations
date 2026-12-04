@@ -1,0 +1,508 @@
+openapi: 3.0.3
+info:
+  title: API de gestion des réclamations et incidents
+  version: 1.0.0
+  description: |
+    API REST réalisée dans le cadre du module « Architectures Orientées Services » (EC2LT).
+    Elle permet de déclarer des réclamations, de les affecter à des techniciens, de suivre
+    leur traitement, d'échanger des commentaires et de consulter des statistiques.
+
+    **Comment tester :** appelez `POST /api/auth/login`, copiez le `token` reçu,
+    cliquez sur **Authorize** en haut de la page et collez-le.
+
+    Comptes de démonstration (mot de passe `Passer123`) : admin@reclam.sn,
+    superviseur@reclam.sn, tech1@reclam.sn, tech2@reclam.sn, user@reclam.sn.
+  contact:
+    name: ATA JUNIOR Rui
+servers:
+  - url: http://localhost:3000
+    description: Serveur local
+tags:
+  - name: Authentification
+  - name: Utilisateurs
+  - name: Réclamations
+  - name: Interventions
+  - name: Communication
+  - name: Pièces jointes
+  - name: Notifications
+  - name: Tableau de bord
+security:
+  - bearerAuth: []
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, example: 1 }
+  responses:
+    Unauthorized:
+      description: Jeton absent, invalide ou expiré
+      content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+    Forbidden:
+      description: Droits insuffisants pour cette action
+      content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+    NotFound:
+      description: Ressource introuvable
+      content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+    BadRequest:
+      description: Données invalides ou manquantes
+      content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } }
+  schemas:
+    Message:
+      type: object
+      properties:
+        message: { type: string }
+    Role:
+      type: string
+      enum: [admin, superviseur, technicien, utilisateur]
+    Statut:
+      type: string
+      enum: [nouveau, assigne, en_cours, resolu, ferme, rejete]
+    Priorite:
+      type: string
+      enum: [basse, moyenne, haute, critique]
+    User:
+      type: object
+      properties:
+        id: { type: integer }
+        nom: { type: string }
+        prenom: { type: string }
+        email: { type: string, format: email }
+        telephone: { type: string }
+        role: { $ref: '#/components/schemas/Role' }
+        actif: { type: boolean }
+        created_at: { type: string, format: date-time }
+    AuthResponse:
+      type: object
+      properties:
+        message: { type: string }
+        token: { type: string }
+        user: { $ref: '#/components/schemas/User' }
+    Incident:
+      type: object
+      properties:
+        id: { type: integer }
+        titre: { type: string }
+        description: { type: string }
+        categorie_id: { type: integer }
+        categorie: { type: string }
+        priorite: { $ref: '#/components/schemas/Priorite' }
+        statut: { $ref: '#/components/schemas/Statut' }
+        createur_id: { type: integer }
+        createur: { type: string }
+        technicien_id: { type: integer, nullable: true }
+        technicien: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        resolved_at: { type: string, format: date-time, nullable: true }
+    IncidentInput:
+      type: object
+      required: [titre, description]
+      properties:
+        titre: { type: string, example: Imprimante en panne }
+        description: { type: string, example: "L'imprimante de la salle 12 n'imprime plus depuis ce matin." }
+        categorie_id: { type: integer, example: 1 }
+        priorite: { $ref: '#/components/schemas/Priorite' }
+    Intervention:
+      type: object
+      properties:
+        id: { type: integer }
+        action: { type: string, example: affectation }
+        ancien_statut: { type: string, nullable: true }
+        nouveau_statut: { type: string, nullable: true }
+        commentaire: { type: string, nullable: true }
+        auteur: { type: string }
+        created_at: { type: string, format: date-time }
+    Comment:
+      type: object
+      properties:
+        id: { type: integer }
+        incident_id: { type: integer }
+        auteur_id: { type: integer }
+        auteur: { type: string }
+        role: { type: string }
+        contenu: { type: string }
+        created_at: { type: string, format: date-time }
+    Attachment:
+      type: object
+      properties:
+        id: { type: integer }
+        incident_id: { type: integer }
+        nom_original: { type: string }
+        type_mime: { type: string }
+        taille: { type: integer }
+        created_at: { type: string, format: date-time }
+    Notification:
+      type: object
+      properties:
+        id: { type: integer }
+        incident_id: { type: integer, nullable: true }
+        message: { type: string }
+        lu: { type: boolean }
+        created_at: { type: string, format: date-time }
+
+paths:
+  /api/auth/register:
+    post:
+      tags: [Authentification]
+      summary: Créer un compte (rôle « utilisateur »)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nom, prenom, email, password]
+              properties:
+                nom: { type: string, example: Diop }
+                prenom: { type: string, example: Awa }
+                email: { type: string, example: awa.diop@exemple.sn }
+                telephone: { type: string, example: '770000000' }
+                password: { type: string, example: Passer123 }
+      responses:
+        '201': { description: Compte créé, content: { application/json: { schema: { $ref: '#/components/schemas/AuthResponse' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { description: E-mail déjà utilisé }
+  /api/auth/login:
+    post:
+      tags: [Authentification]
+      summary: Se connecter et obtenir un jeton JWT
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, example: user@reclam.sn }
+                password: { type: string, example: Passer123 }
+      responses:
+        '200': { description: Connexion réussie, content: { application/json: { schema: { $ref: '#/components/schemas/AuthResponse' } } } }
+        '401': { description: E-mail ou mot de passe incorrect }
+        '403': { description: Compte désactivé }
+
+  /api/users/me:
+    get:
+      tags: [Utilisateurs]
+      summary: Consulter son profil
+      responses:
+        '200': { description: Profil, content: { application/json: { schema: { $ref: '#/components/schemas/User' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    put:
+      tags: [Utilisateurs]
+      summary: Modifier son profil
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nom, prenom]
+              properties:
+                nom: { type: string }
+                prenom: { type: string }
+                telephone: { type: string }
+      responses:
+        '200': { description: Profil mis à jour }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /api/users/me/password:
+    put:
+      tags: [Utilisateurs]
+      summary: Changer son mot de passe
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ancien, nouveau]
+              properties:
+                ancien: { type: string, example: Passer123 }
+                nouveau: { type: string, example: NouveauPass1 }
+      responses:
+        '200': { description: Mot de passe modifié }
+        '401': { description: Ancien mot de passe incorrect }
+  /api/users:
+    get:
+      tags: [Utilisateurs]
+      summary: Lister les utilisateurs (admin, superviseur)
+      parameters:
+        - name: role
+          in: query
+          schema: { $ref: '#/components/schemas/Role' }
+      responses:
+        '200': { description: Liste, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/User' } } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Utilisateurs]
+      summary: Créer un compte avec un rôle (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nom, prenom, email, password, role]
+              properties:
+                nom: { type: string, example: Ndiaye }
+                prenom: { type: string, example: Moussa }
+                email: { type: string, example: tech3@reclam.sn }
+                telephone: { type: string }
+                password: { type: string, example: Passer123 }
+                role: { $ref: '#/components/schemas/Role' }
+      responses:
+        '201': { description: Compte créé }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/users/{id}:
+    get:
+      tags: [Utilisateurs]
+      summary: Consulter un utilisateur (admin, superviseur)
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { description: Utilisateur, content: { application/json: { schema: { $ref: '#/components/schemas/User' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/users/{id}/role:
+    patch:
+      tags: [Utilisateurs]
+      summary: Modifier le rôle d'un utilisateur (admin)
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                role: { $ref: '#/components/schemas/Role' }
+      responses:
+        '200': { description: Rôle modifié }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/users/{id}/status:
+    patch:
+      tags: [Utilisateurs]
+      summary: Activer ou désactiver un compte (admin)
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                actif: { type: boolean, example: false }
+      responses:
+        '200': { description: Statut du compte modifié }
+
+  /api/incidents/categories:
+    get:
+      tags: [Réclamations]
+      summary: Lister les catégories
+      responses:
+        '200': { description: Catégories }
+  /api/incidents:
+    post:
+      tags: [Réclamations]
+      summary: Créer une réclamation
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/IncidentInput' } } }
+      responses:
+        '201': { description: Réclamation enregistrée }
+        '400': { $ref: '#/components/responses/BadRequest' }
+    get:
+      tags: [Réclamations]
+      summary: Lister les réclamations (filtrées selon le rôle)
+      description: |
+        L'administrateur et le superviseur voient tout, le technicien voit les réclamations
+        qui lui sont affectées, l'utilisateur voit les siennes.
+      parameters:
+        - { name: statut, in: query, schema: { $ref: '#/components/schemas/Statut' } }
+        - { name: priorite, in: query, schema: { $ref: '#/components/schemas/Priorite' } }
+      responses:
+        '200': { description: Liste, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Incident' } } } } }
+  /api/incidents/{id}:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    get:
+      tags: [Réclamations]
+      summary: Consulter une réclamation (avec ses pièces jointes)
+      responses:
+        '200': { description: Détail, content: { application/json: { schema: { $ref: '#/components/schemas/Incident' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Réclamations]
+      summary: Modifier sa réclamation (créateur, statut « nouveau »)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/IncidentInput' } } }
+      responses:
+        '200': { description: Réclamation modifiée }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    delete:
+      tags: [Réclamations]
+      summary: Supprimer une réclamation (admin)
+      responses:
+        '200': { description: Réclamation supprimée }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/incidents/{id}/assign:
+    patch:
+      tags: [Interventions]
+      summary: Affecter à un technicien (superviseur, admin)
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [technicien_id]
+              properties:
+                technicien_id: { type: integer, example: 3 }
+      responses:
+        '200': { description: Réclamation affectée }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/incidents/{id}/status:
+    patch:
+      tags: [Interventions]
+      summary: Changer le statut
+      description: |
+        Technicien : `en_cours` ou `resolu` sur ses réclamations.
+        Utilisateur : `ferme` sur sa réclamation lorsqu'elle est `resolu`.
+        Superviseur et administrateur : tous les statuts.
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [statut]
+              properties:
+                statut: { $ref: '#/components/schemas/Statut' }
+                commentaire: { type: string, example: Cartouche remplacée }
+      responses:
+        '200': { description: Statut mis à jour }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/incidents/{id}/priority:
+    patch:
+      tags: [Interventions]
+      summary: Changer la priorité (superviseur, admin)
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                priorite: { $ref: '#/components/schemas/Priorite' }
+      responses:
+        '200': { description: Priorité mise à jour }
+  /api/incidents/{id}/history:
+    get:
+      tags: [Interventions]
+      summary: Historique des interventions
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { description: Historique, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Intervention' } } } } }
+
+  /api/incidents/{id}/comments:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    get:
+      tags: [Communication]
+      summary: Lire les commentaires d'une réclamation
+      responses:
+        '200': { description: Commentaires, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Comment' } } } } }
+    post:
+      tags: [Communication]
+      summary: Ajouter un commentaire
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [contenu]
+              properties:
+                contenu: { type: string, example: Le technicien passera cet après-midi. }
+      responses:
+        '201': { description: Commentaire ajouté }
+
+  /api/incidents/{id}/attachments:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    post:
+      tags: [Pièces jointes]
+      summary: Joindre des fichiers (5 maximum, 5 Mo chacun)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                fichiers:
+                  type: array
+                  items: { type: string, format: binary }
+      responses:
+        '201': { description: Fichiers enregistrés }
+        '400': { $ref: '#/components/responses/BadRequest' }
+    get:
+      tags: [Pièces jointes]
+      summary: Lister les pièces jointes
+      responses:
+        '200': { description: Liste, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Attachment' } } } } }
+  /api/attachments/{id}/download:
+    get:
+      tags: [Pièces jointes]
+      summary: Télécharger une pièce jointe
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { description: Fichier }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/notifications:
+    get:
+      tags: [Notifications]
+      summary: Mes notifications
+      parameters:
+        - { name: non_lues, in: query, schema: { type: boolean } }
+      responses:
+        '200': { description: Liste, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Notification' } } } } }
+  /api/notifications/{id}/read:
+    patch:
+      tags: [Notifications]
+      summary: Marquer une notification comme lue
+      parameters: [ { $ref: '#/components/parameters/Id' } ]
+      responses:
+        '200': { description: Notification lue }
+  /api/notifications/read-all:
+    patch:
+      tags: [Notifications]
+      summary: Tout marquer comme lu
+      responses:
+        '200': { description: Notifications lues }
+
+  /api/stats/dashboard:
+    get:
+      tags: [Tableau de bord]
+      summary: Indicateurs généraux (superviseur, admin)
+      responses:
+        '200': { description: Nombre de réclamations, en cours, résolues, répartitions par statut, priorité et catégorie }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/stats/technicians:
+    get:
+      tags: [Tableau de bord]
+      summary: Performance des techniciens (superviseur, admin)
+      responses:
+        '200': { description: Réclamations affectées, résolues, en cours et durée moyenne de résolution par technicien }
